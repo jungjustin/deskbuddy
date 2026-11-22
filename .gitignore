@@ -1,0 +1,11 @@
+# PlatformIO
+.pio/
+platformio/.pio/
+
+# local settings (WiFi, update password)
+platformio/src/secrets.h
+
+# editors / OS
+.vscode/
+.idea/
+Thumbs.db
