@@ -2495,8 +2495,92 @@ static void handleInfo() {
   server.send(200, "text/plain", t);
 }
 
+// Screenshot of the display as BMP, read back from the panel (login = update login)
+static void handleScreenshot() {
+  if (!server.authenticate(OTA_USER, OTA_PASS)) return server.requestAuthentication();
+  const int W = SCREEN_W, H = SCREEN_H;
+  const uint32_t rowBytes = W * 3;  // 720, already a multiple of 4
+  const uint32_t fileSize = 54 + rowBytes * H;
+  uint8_t hdr[54] = {'B', 'M'};
+  auto put32 = [&](int at, uint32_t v) { hdr[at] = v; hdr[at + 1] = v >> 8; hdr[at + 2] = v >> 16; hdr[at + 3] = v >> 24; };
+  put32(2, fileSize);
+  put32(10, 54);
+  put32(14, 40);
+  put32(18, W);
+  put32(22, H);
+  hdr[26] = 1;
+  hdr[28] = 24;
+  put32(34, rowBytes * H);
+
+  server.setContentLength(fileSize);
+  server.sendHeader("Content-Disposition", "inline; filename=deskbuddy.bmp");
+  server.send(200, "image/bmp", "");
+  WiFiClient c = server.client();
+  c.write(hdr, sizeof(hdr));
+
+  static uint16_t line[SCREEN_W];
+  static uint8_t rr[SCREEN_W], gg[SCREEN_W], bb[SCREEN_W];
+  static uint8_t out[SCREEN_W * 3];
+  for (int y = H - 1; y >= 0; y--) {  // BMP rows are stored bottom-up
+    tft.readRect(0, y, W, 1, line);
+    for (int x = 0; x < W; x++) {
+      uint16_t v = (line[x] >> 8) | (line[x] << 8);
+      rr[x] = (v >> 8) & 0xF8;
+      gg[x] = (v >> 3) & 0xFC;
+      bb[x] = (v << 3) & 0xF8;
+    }
+    // this panel returns the colour bytes shifted by one byte, undo that
+    for (int x = 0; x < W; x++) {
+      out[x * 3 + 0] = x + 1 < W ? rr[x + 1] : rr[x];  // B
+      out[x * 3 + 1] = bb[x];                           // G
+      out[x * 3 + 2] = gg[x];                           // R
+    }
+    c.write(out, sizeof(out));
+  }
+}
+
+// Remote navigation, handy for screenshots: /goto?page=smart&tab=sensors&ov=dimmer&key=0
+static void handleGoto() {
+  if (!server.authenticate(OTA_USER, OTA_PASS)) return server.requestAuthentication();
+  String pg = server.arg("page");
+  if (pg == "home") currentPage = PAGE_HOME;
+  else if (pg == "weather") currentPage = PAGE_WEATHER;
+  else if (pg == "cal") currentPage = PAGE_CAL;
+  else if (pg == "smart") currentPage = PAGE_SMART;
+  else if (pg == "music") currentPage = PAGE_MUSIC;
+  else if (pg == "notes") currentPage = PAGE_NOTES;
+  else if (pg == "info") currentPage = PAGE_STATUS;
+
+  if (server.hasArg("tab")) smartShowSensors = server.arg("tab") == "sensors";
+
+  plCloseOverlay();
+  muDevMenu = false;
+  String ov = server.arg("ov");
+  int key = server.hasArg("key") ? server.arg("key").toInt() : 0;
+  if ((ov == "dimmer" || ov == "color") && key >= 0 && key < HA_SW_COUNT) {
+    plOpenDimmer(key);
+    ovWaitRelease = false;
+    if (ov == "color") {
+      ovLoadColorFromLight();
+      ovView = OVV_COLOR;
+    }
+  } else if (ov == "display") {
+    openDisplayOverlay();
+    ovWaitRelease = false;
+  } else if (ov == "devices" && currentPage == PAGE_MUSIC) {
+    muDevMenu = true;
+  }
+
+  wakeDisplay();
+  lastInteractionMs = millis();
+  pageDirty = true;
+  server.send(200, "text/plain", "ok\n");
+}
+
 void pluginsSetupWeb() {
   server.on("/info", HTTP_GET, handleInfo);
+  server.on("/screenshot.bmp", HTTP_GET, handleScreenshot);
+  server.on("/goto", HTTP_GET, handleGoto);
   server.on("/smart", HTTP_GET, handleSmartPage);
   server.on("/smart/save", HTTP_POST, handleSmartSave);
   server.on("/smart/test", HTTP_GET, handleSmartTest);

@@ -21,6 +21,31 @@ Dazugekommen ist bei mir vor allem die Anbindung an Home Assistant:
 Die ursprüngliche Arduino-IDE-Version (`desk_buddy_github.cpp`, `User_Setup.h`, `SETUP_GUIDE.md`) liegt
 unverändert im Hauptordner.
 
+## Screenshots
+
+Direkt vom Gerät ausgelesen (siehe [Screenshots erstellen](#screenshots-erstellen)).
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/smart-switches.png" width="200"><br>Smart: Schalter</td>
+    <td align="center"><img src="docs/screenshots/smart-sensors.png" width="200"><br>Smart: Sensoren</td>
+    <td align="center"><img src="docs/screenshots/dimmer.png" width="200"><br>Dimmer (Kachel halten)</td>
+    <td align="center"><img src="docs/screenshots/color.png" width="200"><br>Farbe und Weißton</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/music.png" width="200"><br>Spotify</td>
+    <td align="center"><img src="docs/screenshots/music-devices.png" width="200"><br>Abspielgerät wählen</td>
+    <td align="center"><img src="docs/screenshots/calendar.png" width="200"><br>Kalender</td>
+    <td align="center"><img src="docs/screenshots/home.png" width="200"><br>Start mit Termin-Widget</td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/info.png" width="200"><br>Info</td>
+    <td align="center"><img src="docs/screenshots/display-brightness.png" width="200"><br>Display-Helligkeit</td>
+    <td></td>
+    <td></td>
+  </tr>
+</table>
+
 ## Hardware
 
 - ESP32-2432S028 **mit zwei USB-Ports** (Micro-USB und USB-C). Diese Version hat den ST7789-Controller,
@@ -71,6 +96,19 @@ Der Token wird nur auf dem Gerät gespeichert und auf der Seite nie wieder angez
 Für Spotify muss in Home Assistant die Spotify-Integration eingerichtet sein. In der Spotify-Developer-App
 muss als Redirect URI `https://my.home-assistant.io/redirect/oauth` eingetragen sein, sonst kommt beim
 Einrichten „redirect_uri: Not matching configuration“.
+
+## Screenshots erstellen
+
+Die Firmware kann den Bildschirminhalt aus dem Display zurücklesen. Beide Adressen brauchen dieselben
+Zugangsdaten wie das Web-Update (`OTA_USER` / `OTA_PASS` aus `secrets.h`):
+
+```
+http://<ip>/screenshot.bmp                              aktuelles Bild als BMP (240 × 320)
+http://<ip>/goto?page=smart&tab=sensors                 Seite wechseln (home, weather, cal, smart, music, notes, info)
+http://<ip>/goto?page=smart&ov=dimmer&key=1             Dimmer bzw. ov=color für Kachel 2 öffnen
+http://<ip>/goto?page=music&ov=devices                  Geräteauswahl
+http://<ip>/goto?page=info&ov=display                   Helligkeit
+```
 
 ## Bekannte Einschränkungen
 
