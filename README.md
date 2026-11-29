@@ -115,9 +115,11 @@ http://<ip>/goto?page=home&rot=3                        drehen (0-3), mit &save=
 
 ## Bekannte Einschränkungen
 
-- Die Weboberfläche hat kein Passwort. Jeder im WLAN kann die Einstellungen ändern (den Token aber nicht
-  auslesen).
+- Die Weboberfläche hat kein Passwort. Jeder im WLAN kann die Einstellungen ändern und darüber auch an den
+  HA-Token kommen: Wird unter `/smart` die HA-Adresse auf einen anderen Server geändert, schickt der Deskbuddy
+  den gespeicherten Token dorthin. Also nur in einem WLAN betreiben, in dem man allen Geräten vertraut.
 - Die HTTPS-Verbindung zu Home Assistant prüft das Zertifikat nicht (wie schon die Wetter-Abfrage im Original).
+  Wer die Verbindung umleiten kann, kann den Token ebenfalls mitlesen.
 - Spotify Play/Pause geht nur, wenn Spotify gerade auf irgendeinem Gerät aktiv ist.
 
 ## Lizenz
