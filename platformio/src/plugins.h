@@ -21,7 +21,7 @@
 static const int HA_SW_COUNT = 6;
 static const int HA_SN_COUNT = 6;
 static const int HA_CAL_COUNT = 3;
-static const int HA_SRC_MAX = 8;
+static const int HA_SRC_MAX = 24;
 static const int CAL_MAX = 14;
 
 struct HaItem {
@@ -938,11 +938,11 @@ static void plDrawTopStatus(bool force) {
   if (!force && sig == plTopStatusCache) return;
   plTopStatusCache = sig;
 
-  tft.fillRect(112, 6, 88, 22, COL_PANEL_ALT);
+  tft.fillRect(SCREEN_W - 128, 6, 88, 22, COL_PANEL_ALT);
   if (txt.length()) {
     tft.setTextDatum(MR_DATUM);
     tft.setTextColor(col, COL_PANEL_ALT);
-    tft.drawString(txt, 198, 17, 1);
+    tft.drawString(txt, SCREEN_W - 42, 17, 1);
     tft.setTextDatum(TL_DATUM);
   }
 }
@@ -968,15 +968,19 @@ static String ovValueCache = "";
 static String ovBtnCache = "";
 static bool plCalPending = false;
 
-static const int OV_SL_X = 24, OV_SL_W = 192, OV_SL_Y = 112, OV_SL_H = 30;
-static const int OV_PRE_Y = 166, OV_PRE_H = 32, OV_PRE_W = 45, OV_PRE_GAP = 4;
-static const int OV_BOT_Y = 214, OV_BOT_H = 34;
+// geometry below is set in pluginsApplyLayout()
+static const int OV_SL_X = 24, OV_PRE_GAP = 4;
+static int OV_SL_W = 192, OV_SL_Y = 112, OV_SL_H = 30, OV_HIT_PAD = 14;
+static int OV_TITLE_Y = 48, OV_VAL_Y = 86;
+static int OV_PRE_Y = 166, OV_PRE_H = 32, OV_PRE_W = 45;
+static int OV_BOT_Y = 214, OV_BOT_H = 34;
 static const int OV_PRESETS_LIGHT[4] = {10, 30, 60, 100};
 static const int OV_PRESETS_DISP[4] = {25, 50, 75, 100};
 
 // color view geometry
-static const int CV_HUE_Y = 76, CV_SAT_Y = 114, CV_TMP_Y = 152, CV_BAR_H = 26;
-static const int CV_SW_Y = 186, CV_SW_H = 20, CV_SW_W = 24, CV_SW_GAP = 4;
+static int CV_HUE_Y = 76, CV_SAT_Y = 114, CV_TMP_Y = 152, CV_BAR_H = 26, CV_PREV_Y = 56;
+static int CV_SW_Y = 186, CV_SW_H = 20, CV_SW_W = 24;
+static const int CV_SW_GAP = 4;
 static const float CV_SW_HUE[7] = {0, 30, 55, 120, 190, 240, 290};
 static const int CV_SW_KELVIN[7] = {2200, 2700, 3000, 3500, 4000, 5000, 6500};
 
@@ -1014,10 +1018,10 @@ static void ovDrawValueAndSlider(bool force) {
   if (!force && sig == ovValueCache) return;
   ovValueCache = sig;
 
-  tft.fillRect(40, 70, 160, 32, COL_PANEL);
+  tft.fillRect(SCREEN_W / 2 - 80, OV_VAL_Y - 16, 160, 32, COL_PANEL);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(showOff ? COL_DIM : COL_TEXT, COL_PANEL);
-  tft.drawString(txt, 120, 86, 4);
+  tft.drawString(txt, SCREEN_W / 2, OV_VAL_Y, 4);
   tft.setTextDatum(TL_DATUM);
 
   int v = showOff ? 0 : ovValue;
@@ -1029,10 +1033,31 @@ static void ovDrawValueAndSlider(bool force) {
   tft.fillRoundRect(hx - 3, OV_SL_Y - 4, 7, OV_SL_H + 8, 3, COL_TEXT);
 }
 
+// bottom row: two or three buttons of equal width
+static int ovBotW(int count) {
+  return (OV_SL_W - 8) / count;
+}
+
+static int ovBotX(int i, int count) {
+  return OV_SL_X + i * (ovBotW(count) + (count == 2 ? 8 : 4));
+}
+
+// index of the bottom button at x
+static int ovBotHit(int x, int count) {
+  for (int i = count - 1; i > 0; i--) {
+    if (x >= ovBotX(i, count) - 2) return i;
+  }
+  return 0;
+}
+
+static int ovBotCount() {
+  return (plOv == OV_DISPLAY || ovHasColorView()) ? 3 : 2;
+}
+
 static void ovDrawButtons(bool force) {
-  bool colorBtn = ovHasColorView();
-  String left = plOv == OV_DISPLAY ? String("Calibrate") : String(ovLightOn() ? "Turn off" : "Turn on");
-  String sig = left + "|" + String(colorBtn) + "|" + String(COL_ACCENT);
+  int n = ovBotCount();
+  String left = plOv == OV_DISPLAY ? String("Touch") : String(ovLightOn() ? "Turn off" : "Turn on");
+  String sig = left + "|" + String(n) + "|" + String(COL_ACCENT);
   if (!force && sig == ovBtnCache) return;
   ovBtnCache = sig;
 
@@ -1040,15 +1065,10 @@ static void ovDrawButtons(bool force) {
   for (int i = 0; i < 4; i++) {
     ovDrawButton(OV_SL_X + i * (OV_PRE_W + OV_PRE_GAP), OV_PRE_Y, OV_PRE_W, OV_PRE_H, String(pre[i]) + "%", false);
   }
-  tft.fillRect(20, OV_BOT_Y, 200, OV_BOT_H, COL_PANEL);
-  if (colorBtn) {
-    ovDrawButton(24, OV_BOT_Y, 61, OV_BOT_H, left, false);
-    ovDrawButton(89, OV_BOT_Y, 61, OV_BOT_H, "Color", false);
-    ovDrawButton(154, OV_BOT_Y, 62, OV_BOT_H, "Close", true);
-  } else {
-    ovDrawButton(24, OV_BOT_Y, 92, OV_BOT_H, left, false);
-    ovDrawButton(124, OV_BOT_Y, 92, OV_BOT_H, "Close", true);
-  }
+  tft.fillRect(20, OV_BOT_Y, SCREEN_W - 40, OV_BOT_H, COL_PANEL);
+  ovDrawButton(ovBotX(0, n), OV_BOT_Y, ovBotW(n), OV_BOT_H, left, false);
+  if (n == 3) ovDrawButton(ovBotX(1, n), OV_BOT_Y, ovBotW(n), OV_BOT_H, plOv == OV_DISPLAY ? "Rotate" : "Color", false);
+  ovDrawButton(ovBotX(n - 1, n), OV_BOT_Y, ovBotW(n), OV_BOT_H, "Close", true);
 }
 
 // color view
@@ -1057,8 +1077,8 @@ static uint16_t ovPreviewColor() {
 }
 
 static void ovDrawPreview() {
-  tft.fillCircle(212, 56, 9, ovPreviewColor());
-  tft.drawCircle(212, 56, 10, COL_STROKE);
+  tft.fillCircle(SCREEN_W - 28, CV_PREV_Y, 8, ovPreviewColor());
+  tft.drawCircle(SCREEN_W - 28, CV_PREV_Y, 9, COL_STROKE);
 }
 
 static void ovMarker(int x, int y) {
@@ -1110,8 +1130,8 @@ static void ovDrawColorView() {
   if (it.canTemp) ovDrawTempBar();
   ovDrawSwatches();
   ovDrawPreview();
-  ovDrawButton(24, OV_BOT_Y, 92, OV_BOT_H, "Brightness", false);
-  ovDrawButton(124, OV_BOT_Y, 92, OV_BOT_H, "Close", true);
+  ovDrawButton(ovBotX(0, 2), OV_BOT_Y, ovBotW(2), OV_BOT_H, "Brightness", false);
+  ovDrawButton(ovBotX(1, 2), OV_BOT_Y, ovBotW(2), OV_BOT_H, "Close", true);
 }
 
 static void ovLoadColorFromLight() {
@@ -1125,11 +1145,11 @@ static void ovLoadColorFromLight() {
 
 // common
 void drawPluginOverlay() {
-  drawCard(8, 40, 224, 232, true);
+  drawCard(8, CARD_Y, CARD_W, CARD_H, true);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(COL_ACCENT, COL_PANEL);
-  String title = plOv == OV_DISPLAY ? String("Display brightness") : (ovLight >= 0 ? haItemTitle(haSw[ovLight]) : String("Light"));
-  tft.drawString(plFit(title, 2, ovView == OVV_COLOR ? 170 : 200), 18, 48, 2);
+  String title = plOv == OV_DISPLAY ? String("Display") : (ovLight >= 0 ? haItemTitle(haSw[ovLight]) : String("Light"));
+  tft.drawString(plFit(title, 2, ovView == OVV_COLOR ? SCREEN_W - 70 : SCREEN_W - 40), 18, OV_TITLE_Y, 2);
   ovValueCache = "";
   ovBtnCache = "";
   if (ovView == OVV_COLOR && ovLight >= 0) {
@@ -1230,7 +1250,7 @@ static void ovCommitColor() {
 // which slider is under (x, y)?
 static OvDrag ovHitSlider(int x, int y) {
   if (x < OV_SL_X - 12 || x > OV_SL_X + OV_SL_W + 12) return DRG_NONE;
-  if (ovView == OVV_DIM) return (y >= OV_SL_Y - 14 && y < OV_SL_Y + OV_SL_H + 14) ? DRG_BRI : DRG_NONE;
+  if (ovView == OVV_DIM) return (y >= OV_SL_Y - OV_HIT_PAD && y < OV_SL_Y + OV_SL_H + OV_HIT_PAD) ? DRG_BRI : DRG_NONE;
   if (ovLight < 0) return DRG_NONE;
   const HaItem& it = haSw[ovLight];
   if (it.canColor && y >= CV_HUE_Y - 6 && y < CV_HUE_Y + CV_BAR_H + 6) return DRG_HUE;
@@ -1345,7 +1365,7 @@ static bool handleOverlayTouch(int x, int y) {
       return true;
     }
     if (y >= OV_BOT_Y && y < OV_BOT_Y + OV_BOT_H) {
-      if (x >= 124) {
+      if (ovBotHit(x, 2) == 1) {
         plCloseOverlay();
       } else {
         ovView = OVV_DIM;
@@ -1368,12 +1388,14 @@ static bool handleOverlayTouch(int x, int y) {
   }
 
   if (y >= OV_BOT_Y && y < OV_BOT_Y + OV_BOT_H) {
-    bool three = ovHasColorView();
-    bool isClose = three ? x >= 152 : x >= 124;
-    bool isColor = three && x >= 87 && x < 152;
-    if (isClose) {
+    int n = ovBotCount();
+    int hit = ovBotHit(x, n);
+    if (hit == n - 1) {
       plCloseOverlay();
-    } else if (isColor) {
+    } else if (hit == 1 && plOv == OV_DISPLAY) {
+      ovWaitRelease = true;  // the menu stays open so it can be turned further
+      setDisplayRotation((displayRotation + 1) % 4, true);
+    } else if (hit == 1) {
       ovLoadColorFromLight();
       ovView = OVV_COLOR;
       pageDirty = true;
@@ -1397,7 +1419,7 @@ static bool handleOverlayTouch(int x, int y) {
 static String dispCardCache = "";
 void drawDisplayCard(bool force) {
   String pct = String((displayBrightness * 100 + 127) / 255) + "%";
-  drawWeatherStyleMetricSprite(124, PAGE_ROW2_Y, 108, PAGE_WIDGET_H, "Display", pct, dispCardCache, force, "tap to adjust");
+  drawWeatherStyleMetricSprite(cellX(3), cellY(3), CELL_W, CELL_H, "Display", pct, dispCardCache, force, "tap to adjust");
 }
 
 // =========================================================
@@ -1443,10 +1465,10 @@ static void tcDrawTarget(int tx, int ty, int idx) {
   tft.fillScreen(COL_BG);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(COL_TEXT, COL_BG);
-  tft.drawString("Touch calibration", 120, 130, 4);
+  tft.drawString("Touch calibration", SCREEN_W / 2, SCREEN_H / 2 - 30, 4);
   tft.setTextColor(COL_DIM, COL_BG);
-  tft.drawString(String("Tap the cross precisely (") + String(idx + 1) + "/4)", 120, 165, 2);
-  tft.drawString("Use a stylus or fingernail", 120, 185, 2);
+  tft.drawString(String("Tap the cross precisely (") + String(idx + 1) + "/4)", SCREEN_W / 2, SCREEN_H / 2 + 5, 2);
+  tft.drawString("Use a stylus or fingernail", SCREEN_W / 2, SCREEN_H / 2 + 25, 2);
   tft.setTextDatum(TL_DATUM);
   tft.drawFastHLine(tx - 12, ty, 25, COL_ACCENT);
   tft.drawFastVLine(tx, ty - 12, 25, COL_ACCENT);
@@ -1457,25 +1479,31 @@ static void tcMessage(const char* line1, const char* line2) {
   tft.fillScreen(COL_BG);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(COL_TEXT, COL_BG);
-  tft.drawString(line1, 120, 140, 4);
+  tft.drawString(line1, SCREEN_W / 2, SCREEN_H / 2 - 20, 4);
   tft.setTextColor(COL_DIM, COL_BG);
-  tft.drawString(line2, 120, 175, 2);
+  tft.drawString(line2, SCREEN_W / 2, SCREEN_H / 2 + 15, 2);
   tft.setTextDatum(TL_DATUM);
   delay(1800);
 }
 
 static void runTouchCalibration() {
-  const int TX[4] = {20, 220, 220, 20};
-  const int TY[4] = {20, 20, 300, 300};
+  const int TX[4] = {20, SCREEN_W - 20, SCREEN_W - 20, 20};
+  const int TY[4] = {20, 20, SCREEN_H - 20, SCREEN_H - 20};
   int rx[4], ry[4];
 
   wakeDisplay();
   for (int i = 0; i < 4; i++) {
     tcDrawTarget(TX[i], TY[i], i);
-    if (!tcReadPoint(rx[i], ry[i], 25000)) {
+    // store the point under its corner in the base frame (0 = top left, clockwise)
+    int bx, by, px, py;
+    screenToBase(TX[i], TY[i], bx, by);
+    int corner = by < BASE_H / 2 ? (bx < BASE_W / 2 ? 0 : 1) : (bx < BASE_W / 2 ? 3 : 2);
+    if (!tcReadPoint(px, py, 25000)) {
       tcMessage("Cancelled", "No touch detected - nothing changed");
       return;
     }
+    rx[corner] = px;
+    ry[corner] = py;
     tft.fillCircle(TX[i], TY[i], 5, COL_GREEN);
     delay(250);
   }
@@ -1506,13 +1534,13 @@ static void runTouchCalibration() {
   touchCalValid = true;
 
   // test screen: dots follow the finger, KEEP saves, timeout reverts
-  const int kx = 60, ky = 140, kw = 120, kh = 44;
+  const int kw = 120, kh = 44, kx = (SCREEN_W - kw) / 2, ky = SCREEN_H / 2 - 20;
   tft.fillScreen(COL_BG);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(COL_TEXT, COL_BG);
-  tft.drawString("Test it: tap around", 120, 40, 2);
+  tft.drawString("Test it: tap around", SCREEN_W / 2, 40, 2);
   tft.setTextColor(COL_DIM, COL_BG);
-  tft.drawString("Dots should appear under your finger", 120, 60, 1);
+  tft.drawString("Dots should appear under your finger", SCREEN_W / 2, 60, 1);
   tft.fillRoundRect(kx, ky, kw, kh, 10, COL_ACCENT);
   tft.setTextColor(TFT_BLACK, COL_ACCENT);
   tft.drawString("KEEP", kx + kw / 2, ky + kh / 2, 4);
@@ -1525,10 +1553,10 @@ static void runTouchCalibration() {
     int secs = 15 - (int)((millis() - start) / 1000);
     if (secs != lastSecs) {
       lastSecs = secs;
-      tft.fillRect(40, 280, 160, 20, COL_BG);
+      tft.fillRect(SCREEN_W / 2 - 80, SCREEN_H - 40, 160, 20, COL_BG);
       tft.setTextDatum(MC_DATUM);
       tft.setTextColor(COL_DIM, COL_BG);
-      tft.drawString(String("Reverts in ") + secs + " s", 120, 290, 2);
+      tft.drawString(String("Reverts in ") + secs + " s", SCREEN_W / 2, SCREEN_H - 30, 2);
       tft.setTextDatum(TL_DATUM);
     }
     int x, y;
@@ -1565,12 +1593,9 @@ static void runTouchCalibration() {
 // =========================================================
 // Smart page
 // =========================================================
-static const int SM_SEG_Y = 40;
-static const int SM_SEG_H = 24;
-static const int SM_TILE_Y0 = 70;
-static const int SM_TILE_H = 62;
+static int SM_SEG_Y = 40, SM_SEG_H = 24, SM_SEG_W = 110;
+static int SM_TILE_Y0 = 70, SM_TILE_H = 62, SM_TILE_W = 108;
 static const int SM_TILE_GAP = 6;
-static const int SM_TILE_W = 108;
 
 static String smSegCache = "";
 static String smTileCache[6];
@@ -1579,8 +1604,8 @@ static unsigned long smPressMs = 0;
 static int smUpCount = 0;
 
 static void smTileRect(int i, int& x, int& y) {
-  x = (i % 2 == 0) ? 8 : 124;
-  y = SM_TILE_Y0 + (i / 2) * (SM_TILE_H + SM_TILE_GAP);
+  x = cellX(i);
+  y = SM_TILE_Y0 + (i / CELL_COLS) * (SM_TILE_H + SM_TILE_GAP);
 }
 
 static void smDrawSegment(bool force) {
@@ -1590,14 +1615,14 @@ static void smDrawSegment(bool force) {
 
   const char* names[2] = {"Switches", "Sensors"};
   for (int i = 0; i < 2; i++) {
-    int x = i == 0 ? 8 : 122;
+    int x = i == 0 ? 8 : 12 + SM_SEG_W;
     bool act = (i == 1) == smartShowSensors;
     uint16_t bg = act ? COL_ACCENT : COL_PANEL;
-    tft.fillRoundRect(x, SM_SEG_Y, 110, SM_SEG_H, 8, bg);
-    tft.drawRoundRect(x, SM_SEG_Y, 110, SM_SEG_H, 8, act ? COL_ACCENT : COL_STROKE);
+    tft.fillRoundRect(x, SM_SEG_Y, SM_SEG_W, SM_SEG_H, 8, bg);
+    tft.drawRoundRect(x, SM_SEG_Y, SM_SEG_W, SM_SEG_H, 8, act ? COL_ACCENT : COL_STROKE);
     tft.setTextDatum(MC_DATUM);
     tft.setTextColor(act ? TFT_BLACK : COL_TEXT, bg);
-    tft.drawString(names[i], x + 55, SM_SEG_Y + SM_SEG_H / 2, 2);
+    tft.drawString(names[i], x + SM_SEG_W / 2, SM_SEG_Y + SM_SEG_H / 2, 2);
   }
   tft.setTextDatum(TL_DATUM);
 }
@@ -1611,7 +1636,7 @@ void drawSmartPageFull() {
   plTopStatusCache = "";
   for (int i = 0; i < 6; i++) smTileCache[i] = "";
 
-  if (!haConfigured()) plDrawSetupHint(8, 42, 224, 226, "your Home Assistant URL and token");
+  if (!haConfigured()) plDrawSetupHint(8, CARD_Y, CARD_W, CARD_H, "your Home Assistant URL and token");
 
   pageDirty = false;
   lastDrawnPage = PAGE_SMART;
@@ -1718,17 +1743,99 @@ static bool handleSmartTouch(int x, int y) {
 // =========================================================
 // Music page
 // =========================================================
-static const int MU_INFO_Y = 40, MU_INFO_H = 110;
-static const int MU_COVER_X = 14, MU_COVER_Y = 46;
-static const int MU_TXT_X = 102, MU_TXT_W = 120;
-static const int MU_CTRL_Y = 154, MU_CTRL_H = 46;
-static const int MU_BTN_Y = MU_CTRL_Y + 4, MU_BTN_H = 38, MU_BTN_W = 60;
-static const int MU_BTN_X[3] = {18, 90, 162};
-static const int MU_BOT_Y = 204, MU_BOT_H = 68;
-static const int MU_VROW_Y = MU_BOT_Y + 4, MU_VROW_H = 28;
-static const int MU_VBAR_X = 64, MU_VBAR_W = 86, MU_VBAR_H = 8;
-static const int MU_DEV_Y = MU_BOT_Y + 38, MU_DEV_H = 26;
-static const int MU_MENU_ROW_Y = 72, MU_MENU_ROW_H = 26, MU_MENU_ROW_GAP = 4;
+static int MU_INFO_Y = 40, MU_INFO_H = 110;
+static int MU_COVER_X = 14, MU_COVER_Y = 46;
+static int MU_TXT_X = 102, MU_TXT_W = 120, MU_TXT_H = 80, MU_TITLE_LINES = 2, MU_ARTIST_DY = 60;
+static int MU_PROG_X = 18, MU_PROG_W = 204, MU_PROG_DY = 90;
+static int MU_CTRL_X = 8, MU_CTRL_Y = 154, MU_CTRL_W = 224, MU_CTRL_H = 46;
+static int MU_BTN_Y = 158, MU_BTN_H = 38, MU_BTN_W = 60;
+static int MU_BTN_X[3] = {18, 90, 162};
+static int MU_BOT_X = 8, MU_BOT_Y = 204, MU_BOT_W = 224, MU_BOT_H = 68;
+static int MU_VROW_Y = 208, MU_VBTN_W = 40, MU_VMINUS_X = 16, MU_VPLUS_X = 184;
+static const int MU_VROW_H = 28, MU_VBAR_H = 8;
+static int MU_VBAR_X = 64, MU_VBAR_W = 86;
+static int MU_DEV_X = 16, MU_DEV_Y = 242, MU_DEV_W = 208;
+static const int MU_DEV_H = 26;
+// device menu
+static int MU_LIST_Y = 66, MU_LIST_W = 208, MU_LIST_H = 168;
+static int MU_CLOSE_Y = 238, MU_CLOSE_H = 30;
+static const int MU_LIST_X = 16, MU_ROW_H = 44, MU_ROW_GAP = 4;
+
+// all plugin geometry that depends on the orientation
+void pluginsApplyLayout() {
+  bool l = isLandscape();
+
+  OV_SL_W = SCREEN_W - 48;
+  OV_SL_Y = l ? 94 : 112;
+  OV_SL_H = l ? 26 : 30;
+  OV_HIT_PAD = l ? 8 : 14;
+  OV_TITLE_Y = l ? 43 : 48;
+  OV_VAL_Y = l ? 74 : 86;
+  OV_PRE_Y = l ? 130 : 166;
+  OV_PRE_H = l ? 30 : 32;
+  OV_PRE_W = (OV_SL_W - 3 * OV_PRE_GAP) / 4;
+  OV_BOT_Y = l ? 168 : 214;
+  OV_BOT_H = l ? 30 : 34;
+
+  CV_HUE_Y = l ? 66 : 76;
+  CV_SAT_Y = l ? 94 : 114;
+  CV_TMP_Y = l ? 122 : 152;
+  CV_BAR_H = l ? 16 : 26;
+  CV_PREV_Y = l ? 51 : 56;
+  CV_SW_Y = l ? 146 : 186;
+  CV_SW_H = l ? 17 : 20;
+  CV_SW_W = (OV_SL_W - 6 * CV_SW_GAP) / 7;
+
+  SM_SEG_Y = l ? 38 : 40;
+  SM_SEG_H = l ? 22 : 24;
+  SM_SEG_W = (SCREEN_W - 20) / 2;
+  SM_TILE_Y0 = l ? 65 : 70;
+  SM_TILE_H = l ? 66 : 62;
+  SM_TILE_W = CELL_W;
+
+  MU_INFO_Y = l ? 38 : 40;
+  MU_INFO_H = l ? 92 : 110;
+  MU_COVER_Y = MU_INFO_Y + 6;
+  MU_TXT_W = SCREEN_W - 18 - MU_TXT_X;
+  MU_TXT_H = l ? 62 : 80;
+  MU_TITLE_LINES = l ? 1 : 2;
+  MU_ARTIST_DY = l ? 48 : 60;
+  MU_PROG_X = l ? MU_TXT_X : 18;
+  MU_PROG_W = SCREEN_W - 18 - MU_PROG_X;
+  MU_PROG_DY = l ? 70 : 90;
+
+  MU_CTRL_Y = l ? 136 : 154;
+  MU_CTRL_W = l ? 132 : 224;
+  MU_CTRL_H = l ? 68 : 46;
+  MU_BTN_Y = MU_CTRL_Y + (l ? 8 : 4);
+  MU_BTN_H = MU_CTRL_H - (l ? 16 : 8);
+  MU_BTN_W = l ? 36 : 60;
+  for (int i = 0; i < 3; i++) MU_BTN_X[i] = (l ? 14 : 18) + i * (l ? 42 : 72);
+
+  MU_BOT_X = l ? 146 : 8;
+  MU_BOT_Y = l ? 136 : 204;
+  MU_BOT_W = SCREEN_W - 8 - MU_BOT_X;
+  MU_VROW_Y = MU_BOT_Y + 4;
+  MU_VBTN_W = l ? 32 : 40;
+  MU_VMINUS_X = l ? 152 : 16;
+  MU_VPLUS_X = l ? 274 : 184;
+  MU_VBAR_X = l ? 190 : 64;
+  MU_VBAR_W = l ? 44 : 86;
+  MU_DEV_X = l ? 152 : 16;
+  MU_DEV_W = l ? 154 : 208;
+  MU_DEV_Y = MU_BOT_Y + 38;
+
+  MU_LIST_Y = l ? 63 : 66;
+  MU_LIST_W = SCREEN_W - 32;
+  MU_LIST_H = l ? 105 : 168;
+  MU_CLOSE_Y = l ? 172 : 238;
+  MU_CLOSE_H = l ? 28 : 30;
+
+  smSegCache = "";
+  for (int i = 0; i < 6; i++) smTileCache[i] = "";
+  dispCardCache = "";
+  coverDrawnFor = "";
+}
 
 static String muInfoCache = "";
 static String muProgCache = "";
@@ -1773,11 +1880,11 @@ static void muDrawButton(int idx, bool force) {
 }
 
 static void muDrawVolButtons() {
-  int xs[2] = {16, 184};
+  int xs[2] = {MU_VMINUS_X, MU_VPLUS_X};
   for (int i = 0; i < 2; i++) {
-    tft.fillRoundRect(xs[i], MU_VROW_Y, 40, MU_VROW_H, 8, COL_PANEL_ALT);
-    tft.drawRoundRect(xs[i], MU_VROW_Y, 40, MU_VROW_H, 8, COL_STROKE);
-    int cx = xs[i] + 20, cy = MU_VROW_Y + MU_VROW_H / 2;
+    tft.fillRoundRect(xs[i], MU_VROW_Y, MU_VBTN_W, MU_VROW_H, 8, COL_PANEL_ALT);
+    tft.drawRoundRect(xs[i], MU_VROW_Y, MU_VBTN_W, MU_VROW_H, 8, COL_STROKE);
+    int cx = xs[i] + MU_VBTN_W / 2, cy = MU_VROW_Y + MU_VROW_H / 2;
     tft.fillRect(cx - 7, cy - 1, 15, 3, COL_TEXT);
     if (i == 1) tft.fillRect(cx - 1, cy - 7, 3, 15, COL_TEXT);
   }
@@ -1805,33 +1912,143 @@ static void muDrawCover(bool force) {
   else tft.pushImage(MU_COVER_X, MU_COVER_Y, COVER_PX, COVER_PX, coverBuf);
 }
 
+// device list: large rows, dragged with the finger, a tap (no drag) selects
+static int muScroll = 0;         // pixels
+static bool muListDown = false;  // finger is on the list
+static bool muListMoved = false;
+static int muListRow = -1;       // row under the finger, highlighted until it turns into a drag
+static int muListStartY = 0, muListStartScroll = 0, muListY = 0;
+static int muListUp = 0;
+
+static int muScrollMax() {
+  return max(0, haMd.sourceCount * MU_ROW_H - MU_ROW_GAP - MU_LIST_H);
+}
+
+static void muDrawList() {
+  const int rowW = MU_LIST_W - 8;  // leaves room for the scroll bar
+  muScroll = constrain(muScroll, 0, muScrollMax());
+
+  // large font only if every name fits, so the rows look the same
+  int font = 4;
+  for (int i = 0; i < haMd.sourceCount; i++) {
+    if (tft.textWidth(plAscii(haMd.sources[i].c_str()), 4) > rowW - 20) font = 2;
+  }
+
+  tft.setViewport(MU_LIST_X, MU_LIST_Y, MU_LIST_W, MU_LIST_H, false);
+  int bottom = MU_LIST_Y;
+  for (int i = 0; i < haMd.sourceCount; i++) {
+    int y = MU_LIST_Y + i * MU_ROW_H - muScroll;
+    bottom = y + MU_ROW_H;
+    if (bottom <= MU_LIST_Y || y >= MU_LIST_Y + MU_LIST_H) continue;
+
+    bool cur = haMd.sources[i] == haMd.source;
+    bool pressed = i == muListRow && !muListMoved;
+    uint16_t bg = cur ? COL_ACCENT : (pressed ? COL_STROKE : COL_PANEL_ALT);
+    sprPlug.setColorDepth(16);
+    sprPlug.createSprite(rowW, MU_ROW_H);
+    sprPlug.fillSprite(COL_PANEL);
+    sprPlug.fillRoundRect(0, 0, rowW, MU_ROW_H - MU_ROW_GAP, 9, bg);
+    sprPlug.drawRoundRect(0, 0, rowW, MU_ROW_H - MU_ROW_GAP, 9, cur || pressed ? COL_ACCENT : COL_STROKE);
+    String name = plAscii(haMd.sources[i].c_str());
+    sprPlug.setTextDatum(ML_DATUM);
+    sprPlug.setTextColor(cur ? TFT_BLACK : COL_TEXT, bg);
+    sprPlug.drawString(plFit(name, font, rowW - 20), 10, (MU_ROW_H - MU_ROW_GAP) / 2, font);
+    sprPlug.pushSprite(MU_LIST_X, y);
+    sprPlug.deleteSprite();
+  }
+  if (bottom < MU_LIST_Y + MU_LIST_H) tft.fillRect(MU_LIST_X, bottom, MU_LIST_W, MU_LIST_Y + MU_LIST_H - bottom, COL_PANEL);
+
+  // scroll bar
+  int bx = MU_LIST_X + MU_LIST_W - 4;
+  if (muScrollMax() > 0) {
+    int total = muScrollMax() + MU_LIST_H;
+    int barH = max(20, MU_LIST_H * MU_LIST_H / total);
+    int barY = MU_LIST_Y + (MU_LIST_H - barH) * muScroll / muScrollMax();
+    tft.fillRect(bx, MU_LIST_Y, 4, barY - MU_LIST_Y, COL_PANEL_ALT);
+    tft.fillRect(bx, barY, 4, barH, COL_ACCENT);
+    tft.fillRect(bx, barY + barH, 4, MU_LIST_Y + MU_LIST_H - barY - barH, COL_PANEL_ALT);
+  }
+  tft.resetViewport();
+}
+
+static void muOpenDeviceMenu() {
+  muDevMenu = true;
+  muListDown = false;
+  muListRow = -1;
+  muScroll = 0;
+  for (int i = 0; i < haMd.sourceCount; i++) {
+    // start with the current device in view
+    if (haMd.sources[i] == haMd.source) muScroll = constrain(i * MU_ROW_H - MU_LIST_H / 2 + MU_ROW_H / 2, 0, muScrollMax());
+  }
+  pageDirty = true;
+}
+
 static void muDrawDeviceMenu() {
-  drawCard(8, 40, 224, 232, true);
+  drawCard(8, CARD_Y, CARD_W, CARD_H, true);
   tft.setTextDatum(TL_DATUM);
   tft.setTextColor(COL_ACCENT, COL_PANEL);
-  tft.drawString("Play on", 18, 48, 2);
+  tft.drawString("Play on", 18, CARD_Y + 4, 2);
 
   if (haMd.sourceCount == 0) {
-    drawWrappedTextLimited(18, MU_MENU_ROW_Y, 204, "No Spotify devices found. Open Spotify on your phone, PC or speaker first.",
+    drawWrappedTextLimited(18, MU_LIST_Y, SCREEN_W - 36, "No Spotify devices found. Open Spotify on your phone, PC or speaker first.",
                            2, COL_TEXT, COL_PANEL, 5);
-  }
-  for (int i = 0; i < haMd.sourceCount && i < 6; i++) {
-    int y = MU_MENU_ROW_Y + i * (MU_MENU_ROW_H + MU_MENU_ROW_GAP);
-    bool cur = haMd.sources[i] == haMd.source;
-    uint16_t bg = cur ? COL_ACCENT : COL_PANEL_ALT;
-    tft.fillRoundRect(16, y, 208, MU_MENU_ROW_H, 8, bg);
-    tft.drawRoundRect(16, y, 208, MU_MENU_ROW_H, 8, cur ? COL_ACCENT : COL_STROKE);
-    tft.setTextDatum(ML_DATUM);
-    tft.setTextColor(cur ? TFT_BLACK : COL_TEXT, bg);
-    tft.drawString(plFit(plAscii(haMd.sources[i].c_str()), 2, 190), 26, y + MU_MENU_ROW_H / 2, 2);
+  } else {
+    muDrawList();
   }
 
-  tft.fillRoundRect(16, MU_DEV_Y, 208, MU_DEV_H, 8, COL_PANEL_ALT);
-  tft.drawRoundRect(16, MU_DEV_Y, 208, MU_DEV_H, 8, COL_STROKE);
+  tft.fillRoundRect(16, MU_CLOSE_Y, SCREEN_W - 32, MU_CLOSE_H, 8, COL_PANEL_ALT);
+  tft.drawRoundRect(16, MU_CLOSE_Y, SCREEN_W - 32, MU_CLOSE_H, 8, COL_STROKE);
   tft.setTextDatum(MC_DATUM);
   tft.setTextColor(COL_TEXT, COL_PANEL_ALT);
-  tft.drawString("Close", 120, MU_DEV_Y + MU_DEV_H / 2, 2);
+  tft.drawString("Close", SCREEN_W / 2, MU_CLOSE_Y + MU_CLOSE_H / 2, 2);
   tft.setTextDatum(TL_DATUM);
+}
+
+static void muSelectSource(int i) {
+  JsonDocument b;
+  b["entity_id"] = haMd.id;
+  b["source"] = haMd.sources[i];
+  String body;
+  serializeJson(b, body);
+  if (haCallService("media_player", "select_source", body) == 200) haMd.source = haMd.sources[i];
+  haMd.nextMs = millis() + 1500;
+  muDevMenu = false;
+  pageDirty = true;
+}
+
+// called from pluginsTick while a finger is on the list
+static void muTrackList() {
+  if (!muListDown) return;
+  if (!muDevMenu || currentPage != PAGE_MUSIC || sleepOff || timerDoneDialogOpen) {
+    muListDown = false;
+    muListRow = -1;
+    return;
+  }
+
+  int x, y;
+  if (readTouchXY(x, y)) {
+    muListUp = 0;
+    lastInteractionMs = millis();
+    muListY = (muListY + y) / 2;  // resistive touch jitters, smooth it a little
+    int dy = muListY - muListStartY;
+    if (!muListMoved && abs(dy) > 10) muListMoved = true;
+    if (muListMoved) {
+      int target = constrain(muListStartScroll - dy, 0, muScrollMax());
+      if (abs(target - muScroll) >= 2) {
+        muScroll = target;
+        muDrawList();
+      }
+    }
+    return;
+  }
+
+  if (++muListUp < 4) return;  // debounce the release
+  int row = muListRow;
+  bool tapped = !muListMoved;
+  muListDown = false;
+  muListRow = -1;
+  if (tapped && row >= 0 && row < haMd.sourceCount) muSelectSource(row);
+  else muDrawList();
 }
 
 void drawMusicPageFull() {
@@ -1849,13 +2066,13 @@ void drawMusicPageFull() {
   plTopStatusCache = "";
 
   if (!muReady()) {
-    plDrawSetupHint(8, 42, 224, 226, haConfigured() ? "your Spotify media player" : "Home Assistant and your Spotify media player");
+    plDrawSetupHint(8, CARD_Y, CARD_W, CARD_H, haConfigured() ? "your Spotify media player" : "Home Assistant and your Spotify media player");
   } else if (muDevMenu) {
     muDrawDeviceMenu();
   } else {
-    drawCard(8, MU_INFO_Y, 224, MU_INFO_H, true);
-    drawCard(8, MU_CTRL_Y, 224, MU_CTRL_H, true);
-    drawCard(8, MU_BOT_Y, 224, MU_BOT_H, true);
+    drawCard(8, MU_INFO_Y, CARD_W, MU_INFO_H, true);
+    drawCard(MU_CTRL_X, MU_CTRL_Y, MU_CTRL_W, MU_CTRL_H, true);
+    drawCard(MU_BOT_X, MU_BOT_Y, MU_BOT_W, MU_BOT_H, true);
     for (int i = 0; i < 3; i++) muDrawButton(i, true);
     muDrawVolButtons();
     muDrawCover(true);
@@ -1895,7 +2112,7 @@ void updateMusicDynamic() {
   String sig = app + "|" + title + "|" + haMd.artist + "|" + stateTxt + "|" + String(COL_ACCENT) + String(COL_TEXT);
   if (sig != muInfoCache) {
     muInfoCache = sig;
-    tft.fillRect(MU_TXT_X - 2, MU_INFO_Y + 5, MU_TXT_W + 6, 80, COL_PANEL);
+    tft.fillRect(MU_TXT_X - 2, MU_INFO_Y + 5, MU_TXT_W + 6, MU_TXT_H, COL_PANEL);
     tft.setTextDatum(TL_DATUM);
     tft.setTextColor(COL_ACCENT, COL_PANEL);
     tft.drawString(plFit(app, 1, 64), MU_TXT_X, MU_INFO_Y + 7, 1);
@@ -1908,10 +2125,11 @@ void updateMusicDynamic() {
       tft.setTextColor(COL_TEXT, COL_PANEL);
       tft.drawString(title, MU_TXT_X, MU_INFO_Y + 22, 4);
     } else {
-      drawWrappedTextLimited(MU_TXT_X, MU_INFO_Y + 20, MU_TXT_W, title, 2, COL_TEXT, COL_PANEL, 2);
+      String shown = MU_TITLE_LINES == 1 ? plFit(title, 2, MU_TXT_W) : title;
+      drawWrappedTextLimited(MU_TXT_X, MU_INFO_Y + (MU_TITLE_LINES == 1 ? 26 : 20), MU_TXT_W, shown, 2, COL_TEXT, COL_PANEL, MU_TITLE_LINES);
     }
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString(plFit(haMd.artist, 2, MU_TXT_W), MU_TXT_X, MU_INFO_Y + 60, 2);
+    tft.drawString(plFit(haMd.artist, 2, MU_TXT_W), MU_TXT_X, MU_INFO_Y + MU_ARTIST_DY, 2);
   }
 
   // --- progress ---
@@ -1919,7 +2137,7 @@ void updateMusicDynamic() {
   String progSig = plMmss(cur) + "|" + plMmss(haMd.dur) + "|" + String(COL_ACCENT);
   if (progSig != muProgCache) {
     muProgCache = progSig;
-    const int px = 18, pw = 204, py = MU_INFO_Y + 90;
+    const int px = MU_PROG_X, pw = MU_PROG_W, py = MU_INFO_Y + MU_PROG_DY;
     tft.fillRect(px, py, pw, 17, COL_PANEL);
     tft.fillRoundRect(px, py, pw, 5, 2, COL_PANEL_ALT);
     if (!isnan(cur) && !isnan(haMd.dur) && haMd.dur > 0) {
@@ -1943,7 +2161,7 @@ void updateMusicDynamic() {
   if (volSig != muVolCache) {
     muVolCache = volSig;
     int barY = MU_VROW_Y + (MU_VROW_H - MU_VBAR_H) / 2;
-    tft.fillRect(MU_VBAR_X - 2, MU_VROW_Y, 118, MU_VROW_H, COL_PANEL);
+    tft.fillRect(MU_VBAR_X - 2, MU_VROW_Y, MU_VPLUS_X - MU_VBAR_X - 2, MU_VROW_H, COL_PANEL);
     tft.fillRoundRect(MU_VBAR_X, barY, MU_VBAR_W, MU_VBAR_H, 4, COL_PANEL_ALT);
     if (pct > 0) tft.fillRoundRect(MU_VBAR_X, barY, max(6, MU_VBAR_W * pct / 100), MU_VBAR_H, 4, COL_ACCENT);
     tft.setTextDatum(ML_DATUM);
@@ -1957,15 +2175,15 @@ void updateMusicDynamic() {
   String devSig = dev + "|" + String(COL_ACCENT);
   if (devSig != muDevCache) {
     muDevCache = devSig;
-    tft.fillRoundRect(16, MU_DEV_Y, 208, MU_DEV_H, 8, COL_PANEL_ALT);
-    tft.drawRoundRect(16, MU_DEV_Y, 208, MU_DEV_H, 8, COL_STROKE);
+    tft.fillRoundRect(MU_DEV_X, MU_DEV_Y, MU_DEV_W, MU_DEV_H, 8, COL_PANEL_ALT);
+    tft.drawRoundRect(MU_DEV_X, MU_DEV_Y, MU_DEV_W, MU_DEV_H, 8, COL_STROKE);
     tft.setTextDatum(ML_DATUM);
     tft.setTextColor(COL_DIM, COL_PANEL_ALT);
-    tft.drawString("Play on", 24, MU_DEV_Y + MU_DEV_H / 2, 2);
+    tft.drawString("Play on", MU_DEV_X + 8, MU_DEV_Y + MU_DEV_H / 2, 2);
     int lw = tft.textWidth("Play on ", 2);
     tft.setTextColor(COL_TEXT, COL_PANEL_ALT);
-    tft.drawString(plFit(dev, 2, 196 - lw - 16), 24 + lw, MU_DEV_Y + MU_DEV_H / 2, 2);
-    int ax = 212, ay = MU_DEV_Y + MU_DEV_H / 2;
+    tft.drawString(plFit(dev, 2, MU_DEV_W - 28 - lw), MU_DEV_X + 8 + lw, MU_DEV_Y + MU_DEV_H / 2, 2);
+    int ax = MU_DEV_X + MU_DEV_W - 12, ay = MU_DEV_Y + MU_DEV_H / 2;
     tft.fillTriangle(ax - 4, ay - 5, ax - 4, ay + 5, ax + 2, ay, COL_ACCENT);
     tft.setTextDatum(TL_DATUM);
   }
@@ -1986,35 +2204,29 @@ static bool handleMusicTouch(int x, int y) {
   if (y >= SCREEN_H - NAV_H || y < TOPBAR_H) return false;
   if (!muReady()) return true;
 
-  // device picker overlay
+  // device picker: the list itself is handled in muTrackList()
   if (muDevMenu) {
-    if (y >= MU_DEV_Y && y < MU_DEV_Y + MU_DEV_H) {
+    if (y >= MU_CLOSE_Y - 3) {
       muDevMenu = false;
       pageDirty = true;
-      return true;
-    }
-    for (int i = 0; i < haMd.sourceCount && i < 6; i++) {
-      int ry = MU_MENU_ROW_Y + i * (MU_MENU_ROW_H + MU_MENU_ROW_GAP);
-      if (y >= ry && y < ry + MU_MENU_ROW_H) {
-        JsonDocument b;
-        b["entity_id"] = haMd.id;
-        b["source"] = haMd.sources[i];
-        String body;
-        serializeJson(b, body);
-        if (haCallService("media_player", "select_source", body) == 200) haMd.source = haMd.sources[i];
-        haMd.nextMs = millis() + 1500;
-        muDevMenu = false;
-        pageDirty = true;
-        return true;
-      }
+    } else if (haMd.sourceCount && y >= MU_LIST_Y && y < MU_LIST_Y + MU_LIST_H) {
+      muListDown = true;
+      muListMoved = false;
+      muListUp = 0;
+      muListStartY = muListY = y;
+      muListStartScroll = muScroll;
+      int off = y - MU_LIST_Y + muScroll;
+      muListRow = off / MU_ROW_H;
+      if (muListRow >= haMd.sourceCount || off % MU_ROW_H >= MU_ROW_H - MU_ROW_GAP) muListRow = -1;
+      muDrawList();
     }
     return true;
   }
 
   String body = String("{\"entity_id\":\"") + haMd.id + "\"}";
 
-  if (y >= MU_CTRL_Y && y < MU_CTRL_Y + MU_CTRL_H) {
-    int idx = x < 84 ? 0 : (x < 156 ? 1 : 2);
+  if (x >= MU_CTRL_X && x < MU_CTRL_X + MU_CTRL_W && y >= MU_CTRL_Y && y < MU_CTRL_Y + MU_CTRL_H) {
+    int idx = constrain((x - MU_CTRL_X) * 3 / MU_CTRL_W, 0, 2);
     const char* svc = idx == 0 ? "media_previous_track" : (idx == 1 ? "media_play_pause" : "media_next_track");
     int code = haCallService("media_player", svc, body);
     if (code == 200 && idx == 1) {
@@ -2027,18 +2239,19 @@ static bool handleMusicTouch(int x, int y) {
     return true;
   }
 
+  if (x < MU_BOT_X) return true;
+
   if (y >= MU_BOT_Y && y < MU_DEV_Y - 2) {
     float cur = isnan(haMd.vol) ? 0.3f : haMd.vol;
-    if (x < 60) muSetVolume(cur - 0.05f);
-    else if (x >= 180) muSetVolume(cur + 0.05f);
+    if (x < MU_VMINUS_X + MU_VBTN_W + 4) muSetVolume(cur - 0.05f);
+    else if (x >= MU_VPLUS_X - 4) muSetVolume(cur + 0.05f);
     else if (x >= MU_VBAR_X - 4 && x <= MU_VBAR_X + MU_VBAR_W + 4) muSetVolume((float)(x - MU_VBAR_X) / (float)MU_VBAR_W);
     return true;
   }
 
   if (y >= MU_DEV_Y - 2 && y < MU_BOT_Y + MU_BOT_H) {
     haPollMedia();  // fresh device list
-    muDevMenu = true;
-    pageDirty = true;
+    muOpenDeviceMenu();
     return true;
   }
 
@@ -2057,8 +2270,8 @@ void drawCalendarPageFull() {
   calPageCache = "";
   plTopStatusCache = "";
 
-  if (!calConfigured()) plDrawSetupHint(8, 42, 224, 226, haConfigured() ? "a calendar entity" : "Home Assistant and a calendar entity");
-  else drawCard(8, 40, 224, 232, true);
+  if (!calConfigured()) plDrawSetupHint(8, CARD_Y, CARD_W, CARD_H, haConfigured() ? "a calendar entity" : "Home Assistant and a calendar entity");
+  else drawCard(8, CARD_Y, CARD_W, CARD_H, true);
 
   pageDirty = false;
   lastDrawnPage = PAGE_CAL;
@@ -2074,7 +2287,7 @@ void updateCalendarDynamic() {
   if (sig == calPageCache) return;
   calPageCache = sig;
 
-  tft.fillRect(14, 46, 212, 220, COL_PANEL);
+  tft.fillRect(14, 46, SCREEN_W - 28, CARD_H - 12, COL_PANEL);
   tft.setTextDatum(TL_DATUM);
   int y = 52;
 
@@ -2089,7 +2302,7 @@ void updateCalendarDynamic() {
     return;
   }
 
-  const int bottom = 266;
+  const int bottom = CARD_Y + CARD_H - 4;
   String lastDay = "";
   for (int i = 0; i < calCount; i++) {
     const CalEvent& e = calEvents[i];
@@ -2107,7 +2320,7 @@ void updateCalendarDynamic() {
     tft.setTextColor(tl == "Now" ? COL_GREEN : COL_DIM, COL_PANEL);
     tft.drawString(tl, 18, y, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(plFit(e.title, 2, 222 - 84), 84, y, 2);
+    tft.drawString(plFit(e.title, 2, SCREEN_W - 18 - 84), 84, y, 2);
     y += 18;
   }
 }
@@ -2218,6 +2431,7 @@ void pluginsTick() {
   }
 
   if (plOv != OV_NONE && !sleepOff) ovTrackDrag();
+  muTrackList();
 
   // end of tap highlight
   for (int i = 0; i < HA_SW_COUNT; i++) {
@@ -2250,7 +2464,7 @@ void pluginsTick() {
       }
     } else if (currentPage == PAGE_MUSIC && haMd.id.length()) {
       String key = plCoverKey(haMd.picture);
-      if (plTimeReached(haMd.nextMs)) {
+      if (!muDevMenu && plTimeReached(haMd.nextMs)) {
         haPollMedia();
         polled = true;
       } else if (!muDevMenu && haMd.picture.length() && key != coverFor && key != coverFailedFor) {
@@ -2499,7 +2713,7 @@ static void handleInfo() {
 static void handleScreenshot() {
   if (!server.authenticate(OTA_USER, OTA_PASS)) return server.requestAuthentication();
   const int W = SCREEN_W, H = SCREEN_H;
-  const uint32_t rowBytes = W * 3;  // 720, already a multiple of 4
+  const uint32_t rowBytes = W * 3;  // 720 or 960, both a multiple of 4
   const uint32_t fileSize = 54 + rowBytes * H;
   uint8_t hdr[54] = {'B', 'M'};
   auto put32 = [&](int at, uint32_t v) { hdr[at] = v; hdr[at + 1] = v >> 8; hdr[at + 2] = v >> 16; hdr[at + 3] = v >> 24; };
@@ -2518,9 +2732,9 @@ static void handleScreenshot() {
   WiFiClient c = server.client();
   c.write(hdr, sizeof(hdr));
 
-  static uint16_t line[SCREEN_W];
-  static uint8_t rr[SCREEN_W], gg[SCREEN_W], bb[SCREEN_W];
-  static uint8_t out[SCREEN_W * 3];
+  static uint16_t line[BASE_H];
+  static uint8_t rr[BASE_H], gg[BASE_H], bb[BASE_H];
+  static uint8_t out[BASE_H * 3];
   for (int y = H - 1; y >= 0; y--) {  // BMP rows are stored bottom-up
     tft.readRect(0, y, W, 1, line);
     for (int x = 0; x < W; x++) {
@@ -2535,7 +2749,7 @@ static void handleScreenshot() {
       out[x * 3 + 1] = bb[x];                           // G
       out[x * 3 + 2] = gg[x];                           // R
     }
-    c.write(out, sizeof(out));
+    c.write(out, rowBytes);
   }
 }
 
@@ -2551,6 +2765,7 @@ static void handleGoto() {
   else if (pg == "notes") currentPage = PAGE_NOTES;
   else if (pg == "info") currentPage = PAGE_STATUS;
 
+  if (server.hasArg("rot")) setDisplayRotation(server.arg("rot").toInt(), server.arg("save") == "1");
   if (server.hasArg("tab")) smartShowSensors = server.arg("tab") == "sensors";
 
   plCloseOverlay();
@@ -2568,7 +2783,8 @@ static void handleGoto() {
     openDisplayOverlay();
     ovWaitRelease = false;
   } else if (ov == "devices" && currentPage == PAGE_MUSIC) {
-    muDevMenu = true;
+    muOpenDeviceMenu();
+    if (server.hasArg("scroll")) muScroll = server.arg("scroll").toInt();
   }
 
   wakeDisplay();

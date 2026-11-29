@@ -11,10 +11,12 @@ Dazugekommen ist bei mir vor allem die Anbindung an Home Assistant:
   sechs Sensor-Kacheln. Lampen-Kachel gedrückt halten öffnet einen Dimmer, bei Farblampen auch Farbton,
   Sättigung und Weißton.
 - **Music**: Spotify-Fernbedienung über die Spotify-Integration von Home Assistant, mit Albumcover,
-  Fortschrittsbalken, Lautstärke und Auswahl des Abspielgeräts.
+  Fortschrittsbalken, Lautstärke und Auswahl des Abspielgeräts (Scroll-Liste mit großen Zeilen).
 - **Cal**: Termine der nächsten sieben Tage aus bis zu drei HA-Kalendern.
 - Home-Widgets für HA-Sensoren und den nächsten Termin.
 - Display-Helligkeit und Touch-Kalibrierung direkt am Gerät (Info-Seite).
+- Display in 90°-Schritten drehbar, hoch und quer (Info → Display → Rotate oder in der Weboberfläche). Alle
+  Seiten haben dafür ein eigenes Querformat-Layout.
 - Firmware-Update über WLAN, damit man nicht jedes Mal die BOOT-Taste drücken muss.
 - Build mit PlatformIO statt Arduino IDE.
 
@@ -103,11 +105,12 @@ Die Firmware kann den Bildschirminhalt aus dem Display zurücklesen. Beide Adres
 Zugangsdaten wie das Web-Update (`OTA_USER` / `OTA_PASS` aus `secrets.h`):
 
 ```
-http://<ip>/screenshot.bmp                              aktuelles Bild als BMP (240 × 320)
+http://<ip>/screenshot.bmp                              aktuelles Bild als BMP
 http://<ip>/goto?page=smart&tab=sensors                 Seite wechseln (home, weather, cal, smart, music, notes, info)
 http://<ip>/goto?page=smart&ov=dimmer&key=1             Dimmer bzw. ov=color für Kachel 2 öffnen
 http://<ip>/goto?page=music&ov=devices                  Geräteauswahl
 http://<ip>/goto?page=info&ov=display                   Helligkeit
+http://<ip>/goto?page=home&rot=3                        drehen (0-3), mit &save=1 dauerhaft
 ```
 
 ## Bekannte Einschränkungen

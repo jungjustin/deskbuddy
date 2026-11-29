@@ -33,7 +33,8 @@ const char* WIFI_PASS = DESKBUDDY_WIFI_PASS;
 // =========================================================
 TFT_eSPI tft;
 
-const int ROT = 2;
+const int ROT_DEFAULT = 2;        // orientation of the original firmware, also the touch base frame
+int displayRotation = ROT_DEFAULT;  // TFT rotation 0..3, odd = landscape
 const bool INV = false;
 
 #define TOUCH_CS  33
@@ -103,31 +104,36 @@ String timezoneKey = "europe_central";
 // =========================================================
 // LAYOUT
 // =========================================================
-const int SCREEN_W = 240;
-const int SCREEN_H = 320;
+// Set by applyLayout() depending on the display rotation
+const int BASE_W = 240;
+const int BASE_H = 320;
+int SCREEN_W = BASE_W;
+int SCREEN_H = BASE_H;
 const int TOPBAR_H = 34;
-const int NAV_H    = 44;
+int NAV_H = 44;
 
-const int HOME_GRID_Y1 = 120;
-const int HOME_GRID_Y2 = 198;
-const int HOME_WIDGET_H = 70;
+// card grid: 2 x 3 in portrait, 3 x 2 in landscape (same cell numbers)
+int CELL_COLS = 2;
+int CELL_W = 108;
+int CELL_H = 70;
+int CELL_X_STEP = 116;
+int CELL_Y0 = 42;
+int CELL_Y_STEP = 78;
 
-const int HOME_TIMER_X = 124;
-const int HOME_TIMER_Y = HOME_GRID_Y1;
-const int HOME_TIMER_W = 108;
-const int HOME_TIMER_H = HOME_WIDGET_H;
-const int TIMER_MENU_X = 20;
-const int TIMER_MENU_Y = 68;
+// one card filling the whole page
+int CARD_Y = 40;
+int CARD_W = 224;
+int CARD_H = 232;
+
+int TIMER_MENU_X = 20;
+int TIMER_MENU_Y = 68;
 const int TIMER_MENU_W = 200;
 const int TIMER_MENU_H = 194;
-const int TIMER_DONE_X = 26;
-const int TIMER_DONE_Y = 92;
+int TIMER_DONE_X = 26;
+int TIMER_DONE_Y = 92;
 const int TIMER_DONE_W = 188;
 const int TIMER_DONE_H = 108;
-const int PAGE_ROW1_Y = 42;
-const int PAGE_ROW2_Y = 120;
-const int PAGE_ROW3_Y = 198;
-const int PAGE_WIDGET_H = HOME_WIDGET_H;
+
 
 // =========================================================
 // NOTES
@@ -242,6 +248,59 @@ String lastNextSunLabel = "";
 String lastNextSunTime = "";
 String lastNotesText = "";
 String lastNetworkToggleText = "";
+
+bool isLandscape() {
+  return displayRotation & 1;
+}
+
+int cellX(int i) {
+  return 8 + (i % CELL_COLS) * CELL_X_STEP;
+}
+
+int cellY(int i) {
+  return CELL_Y0 + (i / CELL_COLS) * CELL_Y_STEP;
+}
+
+void pluginsApplyLayout();
+
+void applyLayout() {
+  bool l = isLandscape();
+  SCREEN_W = l ? BASE_H : BASE_W;
+  SCREEN_H = l ? BASE_W : BASE_H;
+  NAV_H = l ? 32 : 44;
+  CELL_COLS = l ? 3 : 2;
+  CELL_W = l ? 98 : 108;
+  CELL_H = l ? 78 : 70;
+  CELL_X_STEP = l ? 103 : 116;
+  CELL_Y0 = l ? 40 : 42;
+  CELL_Y_STEP = l ? 84 : 78;
+  CARD_W = SCREEN_W - 16;
+  CARD_H = l ? 164 : 232;
+  TIMER_MENU_X = (SCREEN_W - TIMER_MENU_W) / 2;
+  TIMER_MENU_Y = l ? 23 : 68;
+  TIMER_DONE_X = (SCREEN_W - TIMER_DONE_W) / 2;
+  TIMER_DONE_Y = l ? 66 : 92;
+  pluginsApplyLayout();
+}
+
+// touch is calibrated in the base frame (rotation 2) and turned from there
+void baseToScreen(int bx, int by, int& x, int& y) {
+  switch (displayRotation) {
+    case 0:  x = BASE_W - 1 - bx; y = BASE_H - 1 - by; break;
+    case 1:  x = BASE_H - 1 - by; y = bx; break;
+    case 3:  x = by; y = BASE_W - 1 - bx; break;
+    default: x = bx; y = by; break;
+  }
+}
+
+void screenToBase(int x, int y, int& bx, int& by) {
+  switch (displayRotation) {
+    case 0:  bx = BASE_W - 1 - x; by = BASE_H - 1 - y; break;
+    case 1:  bx = y; by = BASE_H - 1 - x; break;
+    case 3:  bx = BASE_W - 1 - y; by = x; break;
+    default: bx = x; by = y; break;
+  }
+}
 
 const char* homeWidgetKey(HomeWidgetType type) {
   switch (type) {
@@ -427,12 +486,10 @@ void appendTimezoneOptions(String& page, const String& selectedKey) {
 }
 
 void getHomeSlotRect(int slot, int& x, int& y, int& w, int& h) {
-  const int xs[HOME_SLOT_COUNT] = {8, 124, 8, 124};
-  const int ys[HOME_SLOT_COUNT] = {HOME_GRID_Y1, HOME_GRID_Y1, HOME_GRID_Y2, HOME_GRID_Y2};
-  x = xs[slot];
-  y = ys[slot];
-  w = 108;
-  h = HOME_WIDGET_H;
+  x = cellX(slot + 2);
+  y = cellY(slot + 2);
+  w = CELL_W;
+  h = CELL_H;
 }
 
 void appendHomeWidgetOptions(String& page, const String& selectedKey) {
@@ -1070,6 +1127,7 @@ void loadStoredSettings() {
   flashModeEnabled = prefs.getBool("flashMode", false);
   wifiEnabled      = prefs.getBool("wifiEnabled", true);
   displayBrightness = constrain(prefs.getInt("dispBri", 255), 8, 255);
+  displayRotation  = constrain(prefs.getInt("rot", ROT_DEFAULT), 0, 3);
   touchCalValid    = prefs.getBool("tcValid", false);
   touchCalSwap     = prefs.getBool("tcSwap", false);
   touchCalAX       = prefs.getFloat("tcAX", 0);
@@ -1125,22 +1183,21 @@ bool readTouchXY(int& sx, int& sy) {
     float b = touchCalSwap ? p.x : p.y;
     x = (int)(touchCalAX * a + touchCalBX);
     y = (int)(touchCalAY * b + touchCalBY);
-    x = constrain(x, 0, SCREEN_W - 1);
-    y = constrain(y, 0, SCREEN_H - 1);
+    x = constrain(x, 0, BASE_W - 1);
+    y = constrain(y, 0, BASE_H - 1);
   } else {
-    x = map(p.x, TOUCH_X_MIN, TOUCH_X_MAX, 0, SCREEN_W);
-    y = map(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, SCREEN_H);
+    x = map(p.x, TOUCH_X_MIN, TOUCH_X_MAX, 0, BASE_W);
+    y = map(p.y, TOUCH_Y_MIN, TOUCH_Y_MAX, 0, BASE_H);
 
-    x = constrain(x, 0, SCREEN_W - 1);
-    y = constrain(y, 0, SCREEN_H - 1);
+    x = constrain(x, 0, BASE_W - 1);
+    y = constrain(y, 0, BASE_H - 1);
 
     if (TOUCH_SWAP_XY) { int tmp = x; x = y; y = tmp; }
-    if (TOUCH_FLIP_X)  x = (SCREEN_W - 1) - x;
-    if (TOUCH_FLIP_Y)  y = (SCREEN_H - 1) - y;
+    if (TOUCH_FLIP_X)  x = (BASE_W - 1) - x;
+    if (TOUCH_FLIP_Y)  y = (BASE_H - 1) - y;
   }
 
-  sx = x;
-  sy = y;
+  baseToScreen(x, y, sx, sy);
   return true;
 }
 
@@ -1543,13 +1600,14 @@ int drawWrappedTextLimited(int x, int y, int maxW, const String& text, int font,
 // HOME SPRITES
 // =========================================================
 void drawClockCardSprite(bool force = false) {
-  const int x = 8, y = PAGE_ROW1_Y, w = 224, h = HOME_WIDGET_H;
+  const int x = 8, y = CELL_Y0, w = CELL_X_STEP + CELL_W, h = CELL_H;
 
   time_t now = time(nullptr);
   struct tm tmNow;
   localtime_r(&now, &tmNow);
 
-  String timeBuf = formatClockParts(tmNow, true);
+  // 12 h time with seconds does not fit next to the sun times in landscape
+  String timeBuf = formatClockParts(tmNow, !(isLandscape() && useUsRegionFormat()));
   String dateBuf = formatDateParts(tmNow);
 
   String sr = formatMinuteOfDay(sunriseMin);
@@ -1582,12 +1640,12 @@ void drawClockCardSprite(bool force = false) {
   sprClock.setTextColor(COL_DIM, COL_PANEL);
   sprClock.drawString(dateBuf, 10, 45, 2);
 
-  drawCleanSunIcon(sprClock, 151, 22, COL_ACCENT);
-  drawMoonIcon(sprClock, 151, 50, COL_ACCENT);
+  drawCleanSunIcon(sprClock, w - 73, 22, COL_ACCENT);
+  drawMoonIcon(sprClock, w - 73, 50, COL_ACCENT);
 
   sprClock.setTextColor(COL_ACCENT, COL_PANEL);
-  sprClock.drawString(sr, 165, 15, 2);
-  sprClock.drawString(ss, 165, 43, 2);
+  sprClock.drawString(sr, w - 59, 15, 2);
+  sprClock.drawString(ss, w - 59, 43, 2);
 
   pushSpriteAndDelete(sprClock, x, y);
 }
@@ -1630,7 +1688,7 @@ void drawWeatherStyleMetricSprite(int x, int y, int w, int h, const char* label,
   sprSmall.drawString(label, 10, 8, 2);
 
   sprSmall.setTextColor(COL_TEXT, COL_PANEL);
-  sprSmall.drawString(value, 10, 28, 4);
+  sprSmall.drawString(value, 10, 28, sprSmall.textWidth(value, 4) <= w - 14 ? 4 : 2);
 
   if (detail.length() > 0) {
     sprSmall.setTextColor(COL_ACCENT, COL_PANEL);
@@ -1904,12 +1962,12 @@ void drawWeatherPageFull() {
   drawTopBar("Weather");
   drawNavBar();
 
-  drawCard(8, PAGE_ROW1_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(124, PAGE_ROW1_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(8, PAGE_ROW2_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(124, PAGE_ROW2_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(8, PAGE_ROW3_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(124, PAGE_ROW3_Y, 108, PAGE_WIDGET_H, true);
+  drawCard(cellX(0), cellY(0), CELL_W, CELL_H, true);
+  drawCard(cellX(1), cellY(1), CELL_W, CELL_H, true);
+  drawCard(cellX(2), cellY(2), CELL_W, CELL_H, true);
+  drawCard(cellX(3), cellY(3), CELL_W, CELL_H, true);
+  drawCard(cellX(4), cellY(4), CELL_W, CELL_H, true);
+  drawCard(cellX(5), cellY(5), CELL_W, CELL_H, true);
 
   pageDirty = false;
   lastDrawnPage = PAGE_WEATHER;
@@ -1931,36 +1989,36 @@ void updateWeatherDynamic() {
   String tr = tempRangeText();
   String tempCombined = t + "|" + tr;
   if (tempCombined != lastTempText) {
-    tft.fillRect(18, PAGE_ROW1_Y + 30, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(0) + 10, cellY(0) + 30, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Outdoor", 18, PAGE_ROW1_Y + 8, 2);
+    tft.drawString("Outdoor", cellX(0) + 10, cellY(0) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(t, 18, PAGE_ROW1_Y + 30, 4);
+    tft.drawString(t, cellX(0) + 10, cellY(0) + 30, tft.textWidth(t, 4) <= CELL_W - 14 ? 4 : 2);
     tft.setTextColor(COL_ACCENT, COL_PANEL);
-    tft.drawString(tr, 18, PAGE_ROW1_Y + 54, 1);
+    tft.drawString(tr, cellX(0) + 10, cellY(0) + 54, 1);
     lastTempText = tempCombined;
   }
 
   String r = rainText();
   if (r != lastRainText) {
-    tft.fillRect(134, PAGE_ROW1_Y + 30, 88, 24, COL_PANEL);
+    tft.fillRect(cellX(1) + 10, cellY(1) + 30, CELL_W - 20, 24, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Rain", 134, PAGE_ROW1_Y + 8, 2);
+    tft.drawString("Rain", cellX(1) + 10, cellY(1) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(r, 134, PAGE_ROW1_Y + 30, 4);
+    tft.drawString(r, cellX(1) + 10, cellY(1) + 30, tft.textWidth(r, 4) <= CELL_W - 14 ? 4 : 2);
     lastRainText = r;
   }
 
   String u = uvText();
   String ul = uvLevelText();
   if (u != lastUvText || ul != lastUvLevelText || dataDirty) {
-    tft.fillRect(18, PAGE_ROW2_Y + 30, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(2) + 10, cellY(2) + 30, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("UV index", 18, PAGE_ROW2_Y + 8, 2);
+    tft.drawString("UV index", cellX(2) + 10, cellY(2) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(u, 18, PAGE_ROW2_Y + 28, 4);
+    tft.drawString(u, cellX(2) + 10, cellY(2) + 28, 4);
     tft.setTextColor(COL_ACCENT, COL_PANEL);
-    tft.drawString(ul, 18, PAGE_ROW2_Y + 52, 1);
+    tft.drawString(ul, cellX(2) + 10, cellY(2) + 52, 1);
     lastUvText = u;
     lastUvLevelText = ul;
   }
@@ -1968,13 +2026,13 @@ void updateWeatherDynamic() {
   String w = windText();
   String wd = windDirectionText();
   if (w != lastWindText || wd != lastWindDirText) {
-    tft.fillRect(134, PAGE_ROW2_Y + 30, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(3) + 10, cellY(3) + 30, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Wind", 134, PAGE_ROW2_Y + 8, 2);
+    tft.drawString("Wind", cellX(3) + 10, cellY(3) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(w, 134, PAGE_ROW2_Y + 28, 4);
+    tft.drawString(w, cellX(3) + 10, cellY(3) + 28, tft.textWidth(w, 4) <= CELL_W - 14 ? 4 : 2);
     tft.setTextColor(COL_ACCENT, COL_PANEL);
-    tft.drawString(wd, 134, PAGE_ROW2_Y + 52, 1);
+    tft.drawString(wd, cellX(3) + 10, cellY(3) + 52, 1);
     lastWindText = w;
     lastWindDirText = wd;
   }
@@ -1982,21 +2040,21 @@ void updateWeatherDynamic() {
   String nl = nextSunLabel();
   String nt = nextSunTimeText();
   if (nl != lastNextSunLabel || nt != lastNextSunTime) {
-    tft.fillRect(18, PAGE_ROW3_Y + 24, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(4) + 10, cellY(4) + 24, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString(nl, 18, PAGE_ROW3_Y + 8, 2);
+    tft.drawString(nl, cellX(4) + 10, cellY(4) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
     if (useUsRegionFormat()) {
       int splitAt = nt.lastIndexOf(' ');
       String sunMain = splitAt > 0 ? nt.substring(0, splitAt) : nt;
       String sunSuffix = splitAt > 0 ? nt.substring(splitAt + 1) : "";
-      tft.drawString(sunMain, 18, PAGE_ROW3_Y + 26, 4);
+      tft.drawString(sunMain, cellX(4) + 10, cellY(4) + 26, 4);
       if (sunSuffix.length() > 0) {
-        int suffixX = 18 + tft.textWidth(sunMain, 4) + 3;
-        tft.drawString(sunSuffix, suffixX, PAGE_ROW3_Y + 31, 2);
+        int suffixX = cellX(4) + 10 + tft.textWidth(sunMain, 4) + 3;
+        tft.drawString(sunSuffix, suffixX, cellY(4) + 31, 2);
       }
     } else {
-      tft.drawString(nt, 18, PAGE_ROW3_Y + 26, 4);
+      tft.drawString(nt, cellX(4) + 10, cellY(4) + 26, 4);
     }
     lastNextSunLabel = nl;
     lastNextSunTime = nt;
@@ -2005,13 +2063,13 @@ void updateWeatherDynamic() {
   String k = kpText();
   String kl = kpLevelText();
   if (k != lastKpText || kl != lastKpLevelText || dataDirty) {
-    tft.fillRect(134, PAGE_ROW3_Y + 30, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(5) + 10, cellY(5) + 30, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("KP index", 134, PAGE_ROW3_Y + 8, 2);
+    tft.drawString("KP index", cellX(5) + 10, cellY(5) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(k, 134, PAGE_ROW3_Y + 28, 4);
+    tft.drawString(k, cellX(5) + 10, cellY(5) + 28, 4);
     tft.setTextColor(COL_ACCENT, COL_PANEL);
-    tft.drawString(kl, 134, PAGE_ROW3_Y + 52, 1);
+    tft.drawString(kl, cellX(5) + 10, cellY(5) + 52, 1);
     lastKpText = k;
     lastKpLevelText = kl;
   }
@@ -2022,7 +2080,7 @@ void drawNotesPageFull() {
   drawTopBar("Notes");
   drawNavBar();
 
-  drawCard(8, 42, 224, 226, true);
+  drawCard(8, CARD_Y, CARD_W, CARD_H, true);
 
   pageDirty = false;
   lastDrawnPage = PAGE_NOTES;
@@ -2031,8 +2089,8 @@ void drawNotesPageFull() {
 
 void updateNotesDynamic() {
   if (notesText != lastNotesText || notesDirty) {
-    tft.fillRect(18, 54, 204, 196, COL_PANEL);
-    drawWrappedTextLimited(18, 54, 198, notesText, 2, COL_TEXT, COL_PANEL, 12);
+    tft.fillRect(18, 52, SCREEN_W - 36, CARD_H - 24, COL_PANEL);
+    drawWrappedTextLimited(18, 52, SCREEN_W - 42, notesText, 2, COL_TEXT, COL_PANEL, (CARD_H - 24) / 18);
     lastNotesText = notesText;
     notesDirty = false;
   }
@@ -2043,11 +2101,11 @@ void drawStatusPageFull() {
   drawTopBar("Status");
   drawNavBar();
 
-  drawCard(8, PAGE_ROW1_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(124, PAGE_ROW1_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(8, PAGE_ROW2_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(8, PAGE_ROW3_Y, 108, PAGE_WIDGET_H, true);
-  drawCard(124, PAGE_ROW3_Y, 108, PAGE_WIDGET_H, true);
+  drawCard(cellX(0), cellY(0), CELL_W, CELL_H, true);
+  drawCard(cellX(1), cellY(1), CELL_W, CELL_H, true);
+  drawCard(cellX(2), cellY(2), CELL_W, CELL_H, true);
+  drawCard(cellX(4), cellY(4), CELL_W, CELL_H, true);
+  drawCard(cellX(5), cellY(5), CELL_W, CELL_H, true);
   drawDisplayCard(true);
 
   pageDirty = false;
@@ -2063,31 +2121,31 @@ void drawStatusPageFull() {
 void updateStatusDynamic() {
   String w = wifiStatusText();
   if (w != lastWifiText) {
-    tft.fillRect(18, PAGE_ROW1_Y + 24, 88, 30, COL_PANEL);
+    tft.fillRect(cellX(0) + 10, cellY(0) + 24, CELL_W - 20, 30, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("WiFi", 18, PAGE_ROW1_Y + 8, 2);
+    tft.drawString("WiFi", cellX(0) + 10, cellY(0) + 8, 2);
     tft.setTextColor(statusColor(), COL_PANEL);
-    tft.drawString(w, 18, PAGE_ROW1_Y + 32, 2);
+    tft.drawString(w, cellX(0) + 10, cellY(0) + 32, 2);
     lastWifiText = w;
   }
 
   String s = signalText();
   if (s != lastSignalText) {
-    tft.fillRect(134, PAGE_ROW1_Y + 30, 88, 24, COL_PANEL);
+    tft.fillRect(cellX(1) + 10, cellY(1) + 30, CELL_W - 20, 24, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Signal", 134, PAGE_ROW1_Y + 8, 2);
+    tft.drawString("Signal", cellX(1) + 10, cellY(1) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(s, 134, PAGE_ROW1_Y + 30, 4);
+    tft.drawString(s, cellX(1) + 10, cellY(1) + 30, tft.textWidth(s, 4) <= CELL_W - 14 ? 4 : 2);
     lastSignalText = s;
   }
 
   String ip = ipText();
   if (ip != lastIpText) {
-    tft.fillRect(18, PAGE_ROW2_Y + 30, 92, 18, COL_PANEL);
+    tft.fillRect(cellX(2) + 10, cellY(2) + 30, CELL_W - 20, 18, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("IP address", 18, PAGE_ROW2_Y + 8, 2);
+    tft.drawString("IP address", cellX(2) + 10, cellY(2) + 8, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(ip, 18, PAGE_ROW2_Y + 30, tft.textWidth(ip, 2) <= 90 ? 2 : 1);
+    tft.drawString(ip, cellX(2) + 10, cellY(2) + 30, tft.textWidth(ip, 2) <= CELL_W - 18 ? 2 : 1);
     lastIpText = ip;
   }
   drawDisplayCard(false);
@@ -2095,13 +2153,13 @@ void updateStatusDynamic() {
   String up = uptimeText();
   String upCombined = up + "|" + lastSyncText();
   if (upCombined != lastUptimeText) {
-    tft.fillRect(18, PAGE_ROW3_Y + 26, 88, 26, COL_PANEL);
+    tft.fillRect(cellX(4) + 10, cellY(4) + 26, CELL_W - 20, 26, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Uptime", 18, PAGE_ROW3_Y + 10, 2);
+    tft.drawString("Uptime", cellX(4) + 10, cellY(4) + 10, 2);
     tft.setTextColor(COL_TEXT, COL_PANEL);
-    tft.drawString(up, 18, PAGE_ROW3_Y + 26, 2);
+    tft.drawString(up, cellX(4) + 10, cellY(4) + 26, 2);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString(lastSyncText(), 18, PAGE_ROW3_Y + 42, 1);
+    tft.drawString(lastSyncText(), cellX(4) + 10, cellY(4) + 42, 1);
     lastUptimeText = upCombined;
   }
 
@@ -2111,13 +2169,13 @@ void updateStatusDynamic() {
     uint16_t btnFg = wifiEnabled ? TFT_BLACK : COL_TEXT;
     uint16_t btnStroke = wifiEnabled ? COL_ACCENT : COL_STROKE;
 
-    tft.fillRect(132, PAGE_ROW3_Y + 8, 92, 42, COL_PANEL);
+    tft.fillRect(cellX(5) + 8, cellY(5) + 8, CELL_W - 16, 42, COL_PANEL);
     tft.setTextColor(COL_DIM, COL_PANEL);
-    tft.drawString("Network", 134, PAGE_ROW3_Y + 10, 2);
-    tft.fillRoundRect(134, PAGE_ROW3_Y + 30, 88, 22, 8, btnBg);
-    tft.drawRoundRect(134, PAGE_ROW3_Y + 30, 88, 22, 8, btnStroke);
+    tft.drawString("Network", cellX(5) + 10, cellY(5) + 10, 2);
+    tft.fillRoundRect(cellX(5) + 10, cellY(5) + 30, CELL_W - 20, 22, 8, btnBg);
+    tft.drawRoundRect(cellX(5) + 10, cellY(5) + 30, CELL_W - 20, 22, 8, btnStroke);
     tft.setTextColor(btnFg, btnBg);
-    tft.drawCentreString(networkLabel.c_str(), 178, PAGE_ROW3_Y + 32, 2);
+    tft.drawCentreString(networkLabel.c_str(), cellX(5) + CELL_W / 2, cellY(5) + 32, 2);
     lastNetworkToggleText = networkLabel;
   }
 }
@@ -2165,6 +2223,16 @@ void updateCurrentPageDynamic() {
   }
 }
 
+void setDisplayRotation(int r, bool save) {
+  displayRotation = constrain(r, 0, 3);
+  if (save) prefs.putInt("rot", displayRotation);
+  applyLayout();
+  tft.setRotation(displayRotation);
+  clearHomeSlotCaches();
+  notesDirty = true;
+  pageDirty = true;
+}
+
 bool handleFocusMenuTouch(int x, int y) {
   if (!focusMenuOpen) return false;
 
@@ -2184,12 +2252,12 @@ bool handleFocusMenuTouch(int x, int y) {
   };
 
   const ButtonHit buttons[] = {
-    {34, 124, 74, 28, timerPresetMin[0]},
-    {132, 124, 74, 28, timerPresetMin[1]},
-    {34, 158, 74, 28, timerPresetMin[2]},
-    {132, 158, 74, 28, timerPresetMin[3]},
-    {34, 192, 74, 28, timerPresetMin[4]},
-    {132, 192, 74, 28, timerPresetMin[5]}
+    {TIMER_MENU_X + 14, TIMER_MENU_Y + 56, 74, 28, timerPresetMin[0]},
+    {TIMER_MENU_X + 112, TIMER_MENU_Y + 56, 74, 28, timerPresetMin[1]},
+    {TIMER_MENU_X + 14, TIMER_MENU_Y + 90, 74, 28, timerPresetMin[2]},
+    {TIMER_MENU_X + 112, TIMER_MENU_Y + 90, 74, 28, timerPresetMin[3]},
+    {TIMER_MENU_X + 14, TIMER_MENU_Y + 124, 74, 28, timerPresetMin[4]},
+    {TIMER_MENU_X + 112, TIMER_MENU_Y + 124, 74, 28, timerPresetMin[5]}
   };
 
   for (const ButtonHit& btn : buttons) {
@@ -2200,7 +2268,8 @@ bool handleFocusMenuTouch(int x, int y) {
     }
   }
 
-  if ((focusTimerRunning || focusTimerFinished) && x >= 44 && x < 196 && y >= 224 && y < 250) {
+  if ((focusTimerRunning || focusTimerFinished) && x >= TIMER_MENU_X + 24 && x < TIMER_MENU_X + 176 &&
+      y >= TIMER_MENU_Y + 156 && y < TIMER_MENU_Y + 182) {
     if (focusTimerRunning || focusTimerFinished) {
       resetFocusTimer();
     } else {
@@ -2253,12 +2322,12 @@ bool handleTimerDoneDialogTouch(int x, int y) {
 bool handleStatusTouch(int x, int y) {
   if (currentPage != PAGE_STATUS) return false;
 
-  if (x >= 124 && x < 232 && y >= PAGE_ROW2_Y && y < PAGE_ROW2_Y + PAGE_WIDGET_H) {
+  if (x >= cellX(3) && x < cellX(3) + CELL_W && y >= cellY(3) && y < cellY(3) + CELL_H) {
     openDisplayOverlay();
     return true;
   }
 
-  if (x >= 124 && x < 232 && y >= 198 && y < 268) {
+  if (x >= cellX(5) && x < cellX(5) + CELL_W && y >= cellY(5) && y < cellY(5) + CELL_H) {
     setWifiEnabled(!wifiEnabled);
     return true;
   }
@@ -2468,6 +2537,12 @@ void handleRoot() {
   page += "<option value='europe'" + String(region=="europe"?" selected":"") + ">European: dd.mm.yyyy</option>";
   page += "<option value='us'" + String(region=="us"?" selected":"") + ">US: mm/dd/yyyy</option>";
   page += "</select></div>";
+  page += "<div><label class='label'>Display orientation</label><select name='rot'>";
+  page += "<option value='2'" + String(displayRotation == 2 ? " selected" : "") + ">Portrait</option>";
+  page += "<option value='0'" + String(displayRotation == 0 ? " selected" : "") + ">Portrait, upside down (180&deg;)</option>";
+  page += "<option value='3'" + String(displayRotation == 3 ? " selected" : "") + ">Landscape</option>";
+  page += "<option value='1'" + String(displayRotation == 1 ? " selected" : "") + ">Landscape, upside down (180&deg;)</option>";
+  page += "</select></div>";
   page += "<div><label class='label'>Time zone</label><select name='tz'>";
   appendTimezoneOptions(page, tz);
   page += "</select></div>";
@@ -2611,6 +2686,10 @@ void handleSave() {
   prefs.putString("text", newText);
   prefs.putString("units", unitKey);
   prefs.putString("region", regionFormatKey);
+  if (server.hasArg("rot")) {
+    int newRot = server.arg("rot").toInt();
+    if (newRot >= 0 && newRot <= 3 && newRot != displayRotation) setDisplayRotation(newRot, true);
+  }
   prefs.putString("tz", timezoneKey);
   prefs.putString("nickname", buddyNickname);
   prefs.putString("locname", locationName);
@@ -2759,7 +2838,7 @@ void setup() {
   delay(200);
 
   tft.init();
-  tft.setRotation(ROT);
+  setDisplayRotation(displayRotation, false);
   tft.invertDisplay(INV);
   tft.setSwapBytes(true);
 
@@ -2771,7 +2850,7 @@ void setup() {
   pinMode(TOUCH_CS, OUTPUT);
   digitalWrite(TOUCH_CS, HIGH);
   ts.begin(touchSPI);
-  ts.setRotation(ROT);
+  ts.setRotation(ROT_DEFAULT);  // raw touch stays in the base frame, see baseToScreen()
 
   tft.drawString("Connecting WiFi...", 10, 34, 2);
   connectWiFi(true);
